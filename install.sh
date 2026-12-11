@@ -9,15 +9,33 @@ REPO="https://github.com/goooxyz/ezviz-console.git"
 DIR="/opt/ezviz-console"
 
 echo "== 1/4 拉取代码 =="
+fetch_code() {
+  # 先试 git 直连，不行就改打包下载（有的服务器 git 连不上 GitHub，但 curl 能通）
+  if git clone --depth 1 "$REPO" "$DIR" 2>/dev/null; then
+    return 0
+  fi
+  echo "git 直连失败，改用打包下载..."
+  tmp=$(mktemp -d)
+  if ! curl -fsSL "https://codeload.github.com/goooxyz/ezviz-console/tar.gz/refs/heads/main" -o "$tmp/pkg.tar.gz"; then
+    curl -fsSL "https://mirror.ghproxy.com/https://github.com/goooxyz/ezviz-console/archive/refs/heads/main.tar.gz" -o "$tmp/pkg.tar.gz"
+  fi
+  mkdir -p "$DIR"
+  tar xzf "$tmp/pkg.tar.gz" -C "$tmp"
+  cp -a "$tmp/ezviz-console-main/." "$DIR/"
+  rm -rf "$tmp"
+}
 if [ -d "$DIR/.git" ]; then
   cd "$DIR"
-  git pull --ff-only
+  git pull --ff-only || echo "更新失败，继续用现有代码。"
+elif [ -d "$DIR" ]; then
+  # 不是 git 仓库（之前打包下载的）：先备份 .env，再重新拉一份
+  [ -f "$DIR/.env" ] && cp "$DIR/.env" /tmp/ezviz-console.env.bak
+  rm -rf "$DIR"
+  fetch_code
+  cd "$DIR"
+  [ -f /tmp/ezviz-console.env.bak ] && cp /tmp/ezviz-console.env.bak "$DIR/.env"
 else
-  if [ -d "$DIR" ]; then
-    echo "目录 $DIR 已存在但不是 git 仓库，先把它挪走："
-    mv "$DIR" "$DIR.bak.$(date +%Y%m%d%H%M%S)"
-  fi
-  git clone "$REPO" "$DIR"
+  fetch_code
   cd "$DIR"
 fi
 
