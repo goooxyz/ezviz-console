@@ -1,0 +1,17 @@
+[Unit]
+Description=萤石摄像头控制台
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/ezviz-console
+# .env 文件放在 /opt/ezviz-console/.env，里面填好 EZVIZ_AUTH、COS_* 等变量
+EnvironmentFile=/opt/ezviz-console/.env
+ExecStart=/opt/ezviz-console/.venv/bin/python /opt/ezviz-console/app.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

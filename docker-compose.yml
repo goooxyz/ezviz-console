@@ -1,0 +1,13 @@
+services:
+  ezviz-console:
+    build: .
+    container_name: ezviz-console
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    # .env 里填好 EZVIZ_AUTH、COS_* 等变量（见 .env.example）
+    env_file:
+      - .env
+    volumes:
+      # 录像先存这里，传完 COS 会删掉；没配 COS 时录像就留在这里
+      - ./recordings:/app/recordings
