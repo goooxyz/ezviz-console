@@ -17,6 +17,7 @@
 Token 只保存在内存里，绝不写日志、不写文件。
 """
 import json
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -105,6 +106,8 @@ class EzvizClient:
         self._serial = None
         self._live = None           # 缓存的直播地址
         self._live_expires_at = 0   # 缓存过期时间（秒时间戳）
+        self._ptz_lock = threading.Lock()
+        self._ptz_token = 0         # 云台动作计数：开始/停止都会加 1
 
     # ---- 基础 ----
     def _get_token(self):
@@ -261,9 +264,30 @@ class EzvizClient:
                         "direction": direction, "speed": config.EZVIZ_PTZ_SPEED}),
             "云台转动",
         )
+        # 保险：如果 10 秒后还没收到停止（比如页面关了），自动停住，别一直转下去
+        with self._ptz_lock:
+            self._ptz_token += 1
+            token = self._ptz_token
+        threading.Thread(target=self._ptz_auto_stop, args=(token,), daemon=True).start()
+
+    def _ptz_auto_stop(self, token):
+        time.sleep(10)
+        with self._ptz_lock:
+            if token != self._ptz_token:
+                return
+            self._ptz_token += 1
+        try:
+            self._ptz_stop_request(0)
+        except Exception:
+            pass
 
     def ptz_stop(self, direction_name=None):
+        with self._ptz_lock:
+            self._ptz_token += 1
         direction = DIRECTIONS.get(direction_name) if direction_name else 0
+        self._ptz_stop_request(direction)
+
+    def _ptz_stop_request(self, direction):
         serial = self.resolve_serial()
         _check(
             self._post("/api/lapp/device/ptz/stop",

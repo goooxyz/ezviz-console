@@ -113,12 +113,23 @@ async function ptz(direction, action) {
 }
 
 let heldDir = null;
+let heldSince = 0;
 document.querySelectorAll(".pad-btn[data-dir], .zoom .btn[data-dir]").forEach((btn) => {
   const dir = btn.dataset.dir;
-  const start = (e) => { e.preventDefault(); heldDir = dir; btn.classList.add("held"); ptz(dir, "start"); };
+  const start = (e) => { e.preventDefault(); heldDir = dir; heldSince = Date.now(); btn.classList.add("held"); ptz(dir, "start"); };
   const stop = (e) => {
     e.preventDefault();
-    if (heldDir === dir) { heldDir = null; btn.classList.remove("held"); ptz(dir, "stop"); }
+    if (heldDir === dir) {
+      heldDir = null; btn.classList.remove("held");
+      const heldMs = Date.now() - heldSince;
+      if (heldMs < 350) {
+        // 轻点一下：多转一会儿再停，不然转的时间太短根本看不出来
+        setTimeout(() => ptz(dir, "stop"), 900 - heldMs);
+        toast("转了一下，画面延迟约 10 秒，稍等就能看到。");
+      } else {
+        ptz(dir, "stop");
+      }
+    }
   };
   btn.addEventListener("pointerdown", start);
   btn.addEventListener("pointerup", stop);

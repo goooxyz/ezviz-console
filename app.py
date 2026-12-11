@@ -193,7 +193,7 @@ def api_record_start():
         return _err(e)
     except Exception:
         return _err("取直播地址失败，请检查网络或密钥")
-    rtmp = live.get("rtmpHd") or live.get("rtmp")
+    rtmp = live.get("hlsHd") or live.get("hls")
     try:
         info = recorder.start(rtmp)
     except RecordError as e:

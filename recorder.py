@@ -1,4 +1,4 @@
-"""手动录像：ffmpeg 拉 RTMP 直播流，存成本地 mp4。
+"""手动录像：ffmpeg 拉 HLS 直播流，存成本地 mp4。
 
 只录手动开始到手动停止这一段，不做 24 小时录像。
 停止时把文件传到 COS（videos/日期/时间.mp4），再删本地文件。
@@ -58,15 +58,16 @@ class Recorder:
                 return 0
         return 0
 
-    def start(self, rtmp_url):
+    def start(self, stream_url):
+        """开始录像。stream_url 是 HLS 直播地址（和看直播用同一路）。"""
         with self._lock:
             if self._proc is not None and self._proc.poll() is None:
                 raise RecordError("已经在录像了，先点停止")
             ffmpeg = shutil.which("ffmpeg")
             if not ffmpeg:
                 raise RecordError("服务器上没装 ffmpeg：录像需要 ffmpeg，请先安装（见 README）")
-            if not rtmp_url:
-                raise RecordError("拿不到 RTMP 直播地址，无法开始录像")
+            if not stream_url:
+                raise RecordError("拿不到直播地址，无法开始录像")
             os.makedirs(config.RECORD_DIR, exist_ok=True)
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             self._path = os.path.join(config.RECORD_DIR, "rec_%s.mp4" % stamp)
@@ -75,7 +76,8 @@ class Recorder:
             try:
                 self._proc = subprocess.Popen(
                     [ffmpeg, "-hide_banner", "-loglevel", "error",
-                     "-i", rtmp_url, "-c", "copy",
+                     "-timeout", "15000000",
+                     "-i", stream_url, "-c", "copy",
                      "-movflags", "+faststart", self._path],
                     stdout=subprocess.DEVNULL,
                     stderr=log_file,
