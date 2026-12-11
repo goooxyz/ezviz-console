@@ -75,6 +75,14 @@ def _check(resp, what):
     return resp.get("data") or {}
 
 
+def _ms_to_sec(value):
+    """毫秒时间戳转秒，解析失败返回 0。"""
+    try:
+        return int(value) / 1000.0
+    except (TypeError, ValueError):
+        return 0
+
+
 def parse_auth(raw):
     """EZVIZ_AUTH 解析成 (appKey, appSecret)，支持 & 分隔，分号兼容。"""
     raw = (raw or "").strip()
@@ -95,6 +103,8 @@ class EzvizClient:
         self._token_expire_at = 0  # 秒时间戳
         self._api_base = BASE
         self._serial = None
+        self._live = None           # 缓存的直播地址
+        self._live_expires_at = 0   # 缓存过期时间（秒时间戳）
 
     # ---- 基础 ----
     def _get_token(self):
@@ -164,7 +174,13 @@ class EzvizClient:
 
     # ---- 直播 ----
     def live_address(self):
-        """取直播地址。优先取指定有效期的地址；没开通就先开通再取。"""
+        """取直播地址。优先取指定有效期的地址；没开通就先开通再取。
+
+        地址会缓存在内存里反复用，不会每次打开页面都新开一路流——
+        萤石对同一台摄像头同时看的人数有限制，开太多路就会报“观看人数过多”。
+        """
+        if self._live and time.time() < self._live_expires_at - 600:
+            return self._live
         serial = self.resolve_serial()
         channel = config.EZVIZ_CHANNEL_NO
         resp = self._post(
@@ -172,24 +188,38 @@ class EzvizClient:
             {"deviceSerial": serial, "channelNo": channel,
              "expireTime": config.LIVE_EXPIRE_SECONDS},
         )
+        fields = None
+        end_at = 0
         if str(resp.get("code")) == "200" and resp.get("data"):
-            return self._live_fields(resp["data"])
-        # 可能还没开通直播：开通一次再取
-        self._post("/api/lapp/live/video/open", {"source": "%s:%s" % (serial, channel)})
-        resp = self._post(
-            "/api/lapp/live/address/limited",
-            {"deviceSerial": serial, "channelNo": channel,
-             "expireTime": config.LIVE_EXPIRE_SECONDS},
-        )
-        if str(resp.get("code")) == "200" and resp.get("data"):
-            return self._live_fields(resp["data"])
-        # 最后兜底：查已有直播列表
-        data = _check(self._post("/api/lapp/live/video/list", {"pageStart": 0, "pageSize": 10}), "取直播地址")
-        items = data if isinstance(data, list) else []
-        for item in items:
-            if item.get("deviceSerial") == serial and str(item.get("channelNo")) == str(channel):
-                return self._live_fields(item)
-        raise EzvizError("取直播地址失败：" + str(resp.get("msg") or "直播未开通"))
+            fields = self._live_fields(resp["data"])
+            end_at = _ms_to_sec(resp["data"].get("endTime"))
+        if fields is None or (not fields.get("hls") and not fields.get("hlsHd")):
+            # 可能还没开通直播：开通一次再取
+            self._post("/api/lapp/live/video/open", {"source": "%s:%s" % (serial, channel)})
+            resp = self._post(
+                "/api/lapp/live/address/limited",
+                {"deviceSerial": serial, "channelNo": channel,
+                 "expireTime": config.LIVE_EXPIRE_SECONDS},
+            )
+            if str(resp.get("code")) == "200" and resp.get("data"):
+                fields = self._live_fields(resp["data"])
+                end_at = _ms_to_sec(resp["data"].get("endTime"))
+        if fields is None or (not fields.get("hls") and not fields.get("hlsHd")):
+            # 最后兜底：查已有直播列表
+            data = _check(self._post("/api/lapp/live/video/list", {"pageStart": 0, "pageSize": 10}), "取直播地址")
+            items = data if isinstance(data, list) else []
+            for item in items:
+                if item.get("deviceSerial") == serial and str(item.get("channelNo")) == str(channel):
+                    fields = self._live_fields(item)
+                    end_at = _ms_to_sec(item.get("endTime"))
+                    break
+        if fields is None or (not fields.get("hls") and not fields.get("hlsHd")):
+            raise EzvizError("取直播地址失败：" + str(resp.get("msg") or "直播未开通"))
+        if not end_at or end_at <= time.time():
+            end_at = time.time() + config.LIVE_EXPIRE_SECONDS
+        self._live = fields
+        self._live_expires_at = end_at
+        return fields
 
     @staticmethod
     def _live_fields(data):
