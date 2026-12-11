@@ -193,11 +193,15 @@ class EzvizClient:
 
     @staticmethod
     def _live_fields(data):
+        # address/limited 返回的字段名和 address/get 不一样：
+        # 标清 HLS 叫 liveAddress，高清 HLS 叫 hdAddress，这里都认。
         return {
-            "hls": data.get("hls") or "",
-            "hlsHd": data.get("hlsHd") or "",
+            "hls": data.get("hls") or data.get("liveAddress") or "",
+            "hlsHd": data.get("hlsHd") or data.get("hdAddress") or "",
             "rtmp": data.get("rtmp") or "",
             "rtmpHd": data.get("rtmpHd") or "",
+            "flv": data.get("flvAddress") or "",
+            "flvHd": data.get("hdFlvAddress") or "",
             "status": data.get("status"),
         }
 
